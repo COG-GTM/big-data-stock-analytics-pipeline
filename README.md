@@ -26,6 +26,7 @@ The pipeline supports both batch processing and real-time streaming workloads.
 **Data Sources**
 - Stock price CSV files
 - Twitter / Reddit API feeds
+- Reddit image posts (memes, chart screenshots)
 
 **Ingestion**
 - Batch ingestion via PySpark
@@ -39,11 +40,49 @@ The pipeline supports both batch processing and real-time streaming workloads.
 - Data cleaning, transformation, joins
 - Spark SQL analytics
 - NLP pipelines
+- Image processing pipelines (OCR, classification)
 
 **Analytics**
 - Sentiment analysis (VADER / TextBlob)
+- Image-based sentiment analysis (OCR + VADER, CLIP classification)
 - Forecasting models (SARIMAX, LSTM)
 - Dashboard visualization
+
+---
+
+## 🖼️ Image Processing Pipeline
+
+The `src/image_pipeline/` package extends the text and CSV pipelines with
+image-aware ingestion and enrichment. It follows the same
+raw-in-HDFS / enriched-in-MongoDB pattern used by the rest of the project:
+the image bytes are stored in HDFS, while extracted text, sentiment scores,
+and content classifications are persisted to MongoDB as BSON documents.
+
+**Stages**
+
+1. **Ingestion (`ingestion.py`)** — Uses `praw` to pull posts from a
+   subreddit, filters for image URLs (`i.redd.it`, `imgur`, etc.), and
+   writes the raw bytes to HDFS.
+2. **Processing (`processing.py`)** — Runs `pytesseract` OCR on each
+   image, scores any extracted text with VADER/TextBlob (same scorers used
+   by the existing NLP pipeline), and classifies the image with a
+   HuggingFace CLIP zero-shot model (meme / chart / infographic / ...).
+3. **Storage (`storage.py`)** — Builds an `ImageRecord` that carries the
+   HDFS path, extracted text, sentiment scores, classification labels,
+   source URL, and timestamp, then upserts it into MongoDB keyed by the
+   Reddit post id.
+
+**Integration with existing pipelines**
+
+Each MongoDB image document carries `created_utc` and a `tickers` array
+extracted from post titles. Those two fields are the join keys used to
+combine image-derived sentiment with:
+
+- the stock price CSV feed (join on `ticker` + `date`), and
+- the existing text-based Reddit/Twitter sentiment scores (union into a
+  single enriched daily sentiment table before feeding SARIMAX/LSTM).
+
+A runnable end-to-end example lives in `src/image_pipeline/demo.py`.
 
 ---
 
@@ -54,6 +93,8 @@ The pipeline supports both batch processing and real-time streaming workloads.
 - Hadoop HDFS
 - MongoDB / PyMongo
 - NLP: VADER, TextBlob, HuggingFace
+- Image processing: Pillow, Tesseract (via `pytesseract`), HuggingFace CLIP
+- Reddit ingestion: `praw`
 - Machine Learning: SARIMAX, LSTM (TensorFlow / Keras)
 - Visualization: Matplotlib / dashboards
 
